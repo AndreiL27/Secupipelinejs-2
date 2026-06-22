@@ -15,7 +15,7 @@ const execPromise = util.promisify(exec);
 
 // Configurare
 const CONFIG = {
-  serverUrl: process.env.SECU_SERVER || "http://localhost:5001",
+  serverUrl: process.env.SECU_SERVER || "https://secupipelinejs-suui.onrender.com",
   apiKey: process.env.SECU_API_KEY,
   projectDir: process.cwd(),
 };
@@ -114,7 +114,14 @@ function parseAudit(jsonString) {
   try {
     const data = JSON.parse(jsonString);
     const vulns = data.vulnerabilities || {};
-    const vulnerabilityKnowledge = require("./backend/src/data/vulnerabilityKnowledge");
+    
+    // Încercăm să încărcăm knowledge base-ul opțional (fără să dăm crash)
+    let vulnerabilityKnowledge = {};
+    try {
+        vulnerabilityKnowledge = require("./backend/src/data/vulnerabilityKnowledge");
+    } catch (importErr) {
+        // Ignorăm eroarea în tăcere, folosim fallback-urile de mai jos
+    }
 
     return Object.entries(vulns).map(([pkg, vuln]) => {
       let severity = vuln.severity || "low";
@@ -138,7 +145,7 @@ function parseAudit(jsonString) {
         severity: severity,
         title: title || vulnDetails.title || `Vulnerability in ${pkg}`,
         description: url || `Issue found in ${pkg}`,
-        explanation: vulnDetails.explanation || `Security issue detected in ${pkg} dependency. Update to the latest version to patch the vulnerability.`,
+        explanation: vulnDetails.explanation || `Security issue detected in ${pkg} dependency.`,
         remediation: vulnDetails.remediation || `Update ${pkg} to the latest version: npm install ${pkg}@latest`,
         testingApproach: vulnDetails.testingApproach || `After updating, run: npm audit and npm test to verify the fix.`,
         file: "package.json",
@@ -146,6 +153,8 @@ function parseAudit(jsonString) {
       };
     });
   } catch (e) {
+    // ACUM VOM VEDEA DE CE CRAPĂ
+    console.error(colors.red + "[!] Eroare internă la parsarea JSON-ului de audit: " + e.message + colors.reset);
     return [];
   }
 }
