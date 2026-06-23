@@ -115,12 +115,11 @@ function parseAudit(jsonString) {
     const data = JSON.parse(jsonString);
     const vulns = data.vulnerabilities || {};
     
-    // Încercăm să încărcăm knowledge base-ul opțional (fără să dăm crash)
     let vulnerabilityKnowledge = {};
     try {
         vulnerabilityKnowledge = require("./backend/src/data/vulnerabilityKnowledge");
     } catch (importErr) {
-        // Ignorăm eroarea în tăcere, folosim fallback-urile de mai jos
+        // Ignorăm în tăcere dacă KB-ul local lipsește în producție
     }
 
     return Object.entries(vulns).map(([pkg, vuln]) => {
@@ -128,13 +127,18 @@ function parseAudit(jsonString) {
       if (severity === "moderate") severity = "medium";
 
       const via = vuln.via && vuln.via[0];
-      const url = typeof via === "object" ? via.url : "";
-      const title =
-        typeof via === "object" ? via.title : `Vulnerability in ${pkg}`;
+      const rawUrl = typeof via === "object" ? via.url : "";
+      const title = typeof via === "object" ? via.title : `Vulnerability in ${pkg}`;
+
+      // --- AICI ESTE VALOAREA AUTOMATĂ DE FALLBACK ---
+      // Dacă url-ul extras nu este valid sau lipsește, creăm link-ul de căutare generală
+      const sourceUrl = (typeof rawUrl === "string" && rawUrl.startsWith("http"))
+        ? rawUrl
+        : `https://github.com/advisories?query=${pkg}`;
 
       const uniqueId = `npm-${pkg}`;
 
-      // Get knowledge base info for this package
+      // Preluare informații din knowledge base
       const pkgKnowledge = vulnerabilityKnowledge[pkg] || {};
       const vulnDetails = pkgKnowledge.commonVulnerabilities?.[Object.keys(pkgKnowledge.commonVulnerabilities || {})[0]] || {};
 
@@ -144,7 +148,7 @@ function parseAudit(jsonString) {
         type: "dependency-vuln",
         severity: severity,
         title: title || vulnDetails.title || `Vulnerability in ${pkg}`,
-        description: url || `Issue found in ${pkg}`,
+        description: sourceUrl, // Folosește URL-ul valid garantat
         explanation: vulnDetails.explanation || `Security issue detected in ${pkg} dependency.`,
         remediation: vulnDetails.remediation || `Update ${pkg} to the latest version: npm install ${pkg}@latest`,
         testingApproach: vulnDetails.testingApproach || `After updating, run: npm audit and npm test to verify the fix.`,
@@ -153,7 +157,6 @@ function parseAudit(jsonString) {
       };
     });
   } catch (e) {
-    // ACUM VOM VEDEA DE CE CRAPĂ
     console.error(colors.red + "[!] Eroare internă la parsarea JSON-ului de audit: " + e.message + colors.reset);
     return [];
   }
